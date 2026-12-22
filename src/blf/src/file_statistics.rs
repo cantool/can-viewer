@@ -354,6 +354,7 @@ mod tests {
 
         // Write the header
         use byteorder::{LittleEndian, WriteBytesExt};
+        use std::io::Write;
         cursor.write_u32::<LittleEndian>(0x47474f4c).unwrap(); // "LOGG"
         cursor.write_u32::<LittleEndian>(144).unwrap(); // statistics_size
         cursor.write_u32::<LittleEndian>(0).unwrap(); // api_number
@@ -424,6 +425,18 @@ mod tests {
         let mut cursor = Cursor::new(&data[..]);
         let result = FileStatistics::read(&mut cursor);
 
-        assert!(matches!(result, Err(BlfParseError::InvalidFileMagic)));
+        // read() 用 .context("FileStatistics.signature") 包装错误，
+        // 所以这里匹配 Context{ inner: InvalidFileMagic } 而不是裸错误。
+        assert!(
+            matches!(
+                result,
+                Err(BlfParseError::Context {
+                    ref inner,
+                    ..
+                }) if matches!(**inner, BlfParseError::InvalidFileMagic)
+            ),
+            "expected InvalidFileMagic (wrapped in Context), got {:?}",
+            result
+        );
     }
 }

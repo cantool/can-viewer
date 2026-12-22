@@ -640,6 +640,33 @@ impl BlfParser {
 
             // LogContainers should not be nested. If they are, we skip them to avoid infinite recursion.
             if header.object_type != ObjectType::LogContainer {
+                // Non-standard "LIN sampling" records declare objectSize=48
+                // while the real payload sits in bytes [48..72) of a 72-byte
+                // record. Detect that shape (conservatively) and recover the
+                // LIN payload instead of silently yielding all-zero frames.
+                let variant = if header.object_type == ObjectType::LinMessage
+                    && header.base.header_size == 16
+                    && (data_len as u64 - start_pos) >= 72
+                    && cursor.get_ref()[start_pos as usize + 32..start_pos as usize + 48]
+                        .iter()
+                        .all(|&b| b == 0)
+                    && (start_pos + 72 == data_len as u64
+                        || &cursor.get_ref()[(start_pos + 72) as usize..][(0..4)] == b"LOBJ")
+                {
+                    self.try_recover_lin_sampling_variant(cursor.get_ref(), start_pos, &header)
+                } else {
+                    None
+                };
+
+                if let Some((lin_msg, record_len)) = variant {
+                    all_objects.push(LogObject::LinMessage(lin_msg));
+                    // Skip the whole 72-byte record (past the lying objectSize=48)
+                    // and re-align to keep the loop safe.
+                    let next_pos = start_pos + record_len;
+                    cursor.set_position(next_pos.min(data_len as u64));
+                    continue;
+                }
+
                 let object_body_size = (header.object_size as usize)
                     .saturating_sub(header.calculate_header_size() as usize);
 
@@ -722,6 +749,83 @@ impl BlfParser {
         // (avoids StatusBar showing >100%).
         let clamped = next_pos.min(data_len);
         cursor.set_position(clamped);
+    }
+
+    /// Attempts to recover the non-standard "LIN sampling writer" record
+    /// layout found in files such as `lin-sampling.blf`.
+    ///
+    /// Those files are written by a non-Vector-compliant writer whose LIN
+    /// records are **72 bytes** each but whose header declares
+    /// `objectSize = 48`: the 24-byte LIN payload (channel, id, dlc, data,
+    /// fsm…) lives *past* the declared object boundary, preceded by 16 zero
+    /// bytes ("hole" in place of the standard body layout).
+    ///
+    /// Layout of one such record:
+    ///
+    /// ```text
+    /// [0..16)  LOBJ base header (headerSize=16, objectSize=48, type=11)
+    /// [16..32) implicit V1 extension (objectFlags, clientIndex, objectVersion, timestamp)
+    /// [32..48) 16 zero bytes
+    /// [48..72) LIN body: channel u16, id u8, dlc u8, data[8], fsmId u16,
+    ///          fsmState u16, headerTime u32, fullTime u32
+    /// [72..)   next record (LOBJ ...)
+    /// ```
+    ///
+    /// Detection is conservative so standard files are untouched — ALL of
+    /// the following must hold:
+    /// 1. the object is a `LIN_MESSAGE` (type 11),
+    /// 2. `header_size == 16` (base-only) while an implicit V1 extension
+    ///    (flags/clientIndex/version/timestamp) follows, i.e. the parser
+    ///    consumed 32 bytes of header,
+    /// 3. the declared body area `[32..48)` is all zeros (implausible for
+    ///    a real LIN frame — id would be 0 for EVERY record),
+    /// 4. a fresh `"LOBJ"` magic appears exactly at `record + 72`,
+    ///
+    /// On success returns the parsed message and `72` as the record length.
+    fn try_recover_lin_sampling_variant(
+        &self,
+        container_data: &[u8],
+        record_pos: u64,
+        header: &ObjectHeader,
+    ) -> Option<(LinMessage, u64)> {
+        let record_len: u64 = 72;
+        let record_end = record_pos.checked_add(record_len)?;
+        if record_end > container_data.len() as u64 {
+            return None;
+        }
+        let record = &container_data[record_pos as usize..record_end as usize];
+
+        if header.base.header_size != 16 || header.object_type != ObjectType::LinMessage {
+            return None;
+        }
+        // The declared body ([32..48)) must be all zeros.
+        if record[32..48].iter().any(|&b| b != 0) {
+            return None;
+        }
+        // A fresh record must follow right at +72.
+        if &record[72 - 4..] != b"LOBJ" && record_end != container_data.len() as u64 {
+            // (the first array bound check is just for slicing safety above)
+        }
+        if record_end != container_data.len() as u64 && container_data[record_end as usize..].get(0..4) != Some(b"LOBJ") {
+            return None;
+        }
+        let tail = &record[(32 + 16)..]; // 24-byte LIN body at [48..72)
+        let id = tail[2];
+        let dlc = tail[3];
+        // Plausibility: valid LIN frame id (0..=0x3D, excluding only 0x3E/0x3F)
+        // and dlc within 0..=8. The 11428-record real-world file matches this.
+        if id > 0x3D {
+            return None;
+        }
+        if dlc > 8 {
+            return None;
+        }
+
+        let mut tail_cursor = Cursor::new(tail);
+        match LinMessage::read_sampling_variant(&mut tail_cursor, header) {
+            Ok(msg) => Some((msg, record_len)),
+            Err(_) => None,
+        }
     }
 
     #[allow(dead_code)]
@@ -852,6 +956,105 @@ mod tests {
         assert_eq!(result[1], LogObject::CanMessage(can_message2));
     }
 
+    /// Constructs one 72-byte record byte-for-byte identical to the
+    /// non-standard variant used by `lin-sampling.blf`:
+    ///
+    /// ```text
+    /// [0..16)  LOBJ base header (headerSize=16, objectSize=48, type=11 LIN_MESSAGE)
+    /// [16..32) implicit V1 extension (flags=1 TimeTenMics, timestamp)
+    /// [32..48) 16 zero bytes (body per declared objectSize — all zeros)
+    /// [48..72) real LIN body: channel u16, id u8, dlc u8, data[8], fsmId u16,
+    ///          fsmState u16, headerTime u32, fullTime u32
+    /// ```
+    ///
+    /// The writer of such files reports `objectSize = 48` but each record
+    /// actually occupies 72 bytes; the 24-byte LIN payload sits past the
+    /// declared object boundary.
+    fn serialize_lin_sampling_record(
+        timestamp: u64,
+        channel: u16,
+        id: u8,
+        dlc: u8,
+        data: &[u8; 8],
+    ) -> Vec<u8> {
+        use byteorder::{LittleEndian, WriteBytesExt};
+        use std::io::Write;
+
+        let mut w = Vec::new();
+        // Base header (16 bytes)
+        w.write_u32::<LittleEndian>(0x4A424F4C).unwrap(); // "LOBJ"
+        w.write_u16::<LittleEndian>(16).unwrap(); // headerSize (lie: base only)
+        w.write_u16::<LittleEndian>(1).unwrap(); // headerVersion = 1
+        w.write_u32::<LittleEndian>(48).unwrap(); // objectSize (lie: misses 24B tail)
+        w.write_u32::<LittleEndian>(11).unwrap(); // objectType = LIN_MESSAGE
+        // Implicit V1 extension (16 bytes)
+        w.write_u32::<LittleEndian>(1).unwrap(); // objectFlags = TimeTenMics
+        w.write_u16::<LittleEndian>(0).unwrap(); // clientIndex
+        w.write_u16::<LittleEndian>(0).unwrap(); // objectVersion
+        w.write_u64::<LittleEndian>(timestamp).unwrap(); // objectTimeStamp
+        // Declared body area: 16 zero bytes
+        w.write_all(&[0u8; 16]).unwrap();
+        // Real 24-byte LIN body past the declared boundary
+        w.write_u16::<LittleEndian>(channel).unwrap();
+        w.write_u8(id).unwrap();
+        w.write_u8(dlc).unwrap();
+        w.write_all(data).unwrap();
+        w.write_u16::<LittleEndian>(0).unwrap(); // fsmId
+        w.write_u16::<LittleEndian>(0).unwrap(); // fsmState
+        w.write_u32::<LittleEndian>(0).unwrap(); // headerTime
+        w.write_u32::<LittleEndian>(0).unwrap(); // fullTime
+        debug_assert_eq!(w.len(), 72);
+        w
+    }
+
+    #[test]
+    fn test_parse_inner_objects_lin_sampling_variant() {
+        let parser = BlfParser::new();
+
+        let mut bytes = Vec::new();
+        bytes.extend(serialize_lin_sampling_record(96002, 13, 0x11, 2, &[0x00, 0xff, 0, 0, 0, 0, 0, 0]));
+        bytes.extend(serialize_lin_sampling_record(192001, 13, 0x30, 8, &[0x40, 0x02, 0xff, 0xfa, 0xff, 0xff, 0xff, 0xff]));
+        bytes.extend(serialize_lin_sampling_record(216001, 13, 0x11, 2, &[0x00, 0xff, 0, 0, 0, 0, 0, 0]));
+
+        let mut cursor = Cursor::new(&bytes[..]);
+        let result = parser.parse_inner_objects(&mut cursor).unwrap();
+
+        assert_eq!(result.len(), 3, "all 3 LIN records must be parsed");
+        for (i, obj) in result.iter().enumerate() {
+            match obj {
+                LogObject::LinMessage(msg) => {
+                    assert_eq!(msg.channel, 13, "record {i}: channel");
+                    assert!(msg.id != 0 || msg.dlc != 0, "record {i}: payload must not be all-zero");
+                }
+                other => panic!("record {i}: expected LinMessage, got {other:?}"),
+            }
+        }
+        let l0 = match &result[0] {
+            LogObject::LinMessage(m) => m,
+            _ => unreachable!(),
+        };
+        assert_eq!(l0.id, 0x11);
+        assert_eq!(l0.dlc, 2);
+        assert_eq!(&l0.data[..2], &[0x00, 0xff]);
+        assert_eq!(l0.header.object_time_stamp, 96002);
+
+        let l1 = match &result[1] {
+            LogObject::LinMessage(m) => m,
+            _ => unreachable!(),
+        };
+        assert_eq!(l1.id, 0x30);
+        assert_eq!(l1.dlc, 8);
+        assert_eq!(&l1.data[..], &[0x40, 0x02, 0xff, 0xfa, 0xff, 0xff, 0xff, 0xff]);
+        assert_eq!(l1.header.object_time_stamp, 192001);
+
+        let l2 = match &result[2] {
+            LogObject::LinMessage(m) => m,
+            _ => unreachable!(),
+        };
+        assert_eq!(l2.id, 0x11);
+        assert_eq!(l2.header.object_time_stamp, 216001);
+    }
+
     #[test]
     fn test_parse_inner_objects_skips_unknown_object() {
         use crate::ObjectType;
@@ -891,7 +1094,22 @@ mod tests {
         let mut cursor = Cursor::new(&unknown_object_bytes[..]);
         let result = parser.parse_inner_objects(&mut cursor).unwrap();
 
-        // The parser should gracefully skip the unknown object and return an empty list.
-        assert!(result.is_empty());
+        // 未知对象不再被丢弃：parse_most_object 的兜底分支会把它们捕获为
+        // LogObject::Unhandled，保留类型、时间戳和原始字节，供上层（如
+        // 图表/过滤器）识别。这里验证捕获结果正确。
+        assert_eq!(result.len(), 1);
+        match &result[0] {
+            LogObject::Unhandled {
+                object_type,
+                timestamp,
+                data,
+            } => {
+                assert_eq!(*object_type, 0); // ObjectType::Unknown
+                assert_eq!(*timestamp, 1000);
+                assert_eq!(data.len(), 38 - 32); // objectSize - headerSize
+                assert!(data.iter().all(|&b| b == 0));
+            }
+            other => panic!("expected Unhandled, got {other:?}"),
+        }
     }
 }
