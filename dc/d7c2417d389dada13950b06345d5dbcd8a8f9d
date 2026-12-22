@@ -1,0 +1,35 @@
+src/blf/src/objects/lin/messages.rs
+  s_c5c9973160b8b3::t_157a7d742f88a4 66-100
+src/blf/src/file_statistics.rs
+  s_c5c9973160b8b3::t_76e6ac9a7ca303 357
+  s_c5c9973160b8b3::t_002bb9879e0b38 428-433,435,437-440
+  s_c5c9973160b8b3::t_9e5078b73d3593 434,436
+src/blf/src/parser.rs
+  s_c5c9973160b8b3::t_fdd9eb8104980e 980
+  s_c5c9973160b8b3::t_0eefbd1a8d3134 959-979,981-1057
+  s_c5c9973160b8b3::t_02e037e08b06e6 643-669
+  s_c5c9973160b8b3::t_2d816959fff37a 754-830
+  s_c5c9973160b8b3::t_d269744be9084b 1097-1113
+src/blf/src/file.rs
+  s_c5c9973160b8b3::t_4378466935321c 300-304
+  s_c5c9973160b8b3::t_d95fc9954da7b5 414-415
+  s_c5c9973160b8b3::t_e77d33d5e6ab5a 384-390,397
+  s_c5c9973160b8b3::t_407b696d65474e 298-299,305-307
+  s_c5c9973160b8b3::t_6dccec052f0df0 412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dcd7c2417d389dada13950b06345d5dbcd8a8f9d",
+  "prompts": {},
+  "sessions": {
+    "s_c5c9973160b8b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64d394d3-6444-440e-bfdc-db0a7d0fe401",
+        "model": "glm-5.3"
+      },
+      "human_author": "ji.wu <ji.wu@nio.com>"
+    }
+  }
+}
