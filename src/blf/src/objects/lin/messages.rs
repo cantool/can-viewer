@@ -63,6 +63,41 @@ impl LinMessage {
             dir,
         })
     }
+
+    /// Reads the 24-byte LIN body of the non-standard "sampling writer"
+    /// variant (see `BlfParser::try_recover_lin_sampling_variant`).
+    ///
+    /// Field order is identical to [`LinMessage::read`], but the record
+    /// ends after `full_time`: the `crc`, `dir` and reserved fields of the
+    /// standard layout are not written, so they default to 0.
+    pub fn read_sampling_variant(
+        cursor: &mut Cursor<&[u8]>,
+        header: &ObjectHeader,
+    ) -> BlfParseResult<Self> {
+        let channel = cursor.read_u16::<LittleEndian>()?;
+        let id = cursor.read_u8()?;
+        let dlc = cursor.read_u8()?;
+        let mut data = [0u8; 8];
+        cursor.read_exact(&mut data)?;
+        let fsm_id = cursor.read_u16::<LittleEndian>()?;
+        let fsm_state = cursor.read_u16::<LittleEndian>()?;
+        let header_time = cursor.read_u32::<LittleEndian>()?;
+        let full_time = cursor.read_u32::<LittleEndian>()?;
+
+        Ok(Self {
+            header: header.clone(),
+            channel,
+            id,
+            dlc,
+            data,
+            fsm_id,
+            fsm_state,
+            header_time,
+            full_time,
+            crc: 0,
+            dir: 0,
+        })
+    }
 }
 
 /// Represents an extended LIN message (`LIN_MESSAGE2`).
