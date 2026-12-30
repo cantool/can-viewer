@@ -24,7 +24,7 @@ jobs:
           # macOS ARM (Apple Silicon) — builds a .app bundle so the
           # can-viewer icon shows in Dock and Cmd-Tab. Uses nightly because
           # the project depends on edition 2024 + #![recursion_limit].
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             artifact_name: can-viewer.app
             asset_name: can-viewer-macos-aarch64
