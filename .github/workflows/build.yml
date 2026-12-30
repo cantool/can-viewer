@@ -2,7 +2,7 @@ name: Build Multi-Platform Binaries
 
 on:
   push:
-    branches: [ main, dev, 'feat/**' ]
+    branches: [ main, dev, 'feat/**', 'fix/**' ]
   pull_request:
     branches: [ main, dev ]
   workflow_dispatch:
