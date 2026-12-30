@@ -28,13 +28,13 @@ if-addrs = "0.13"
 
 # Platform-specific file dialog backend
 [target.'cfg(windows)'.dependencies]
-rfd = { version = "0.14", default-features = false, features = ["tokio"] }
+rfd = { version = "0.17", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-rfd = { version = "0.14", default-features = false, features = ["tokio"] }
+rfd = { version = "0.17", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rfd = { version = "0.14", default-features = false, features = ["tokio", "xdg-portal"] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 
 [dev-dependencies]
 tempfile = "3.3"
