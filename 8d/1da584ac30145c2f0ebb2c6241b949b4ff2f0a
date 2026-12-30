@@ -1,0 +1,25 @@
+src/view/Cargo.toml
+  s_d0b7c313319794::t_851821754f5e3b 31
+  s_d0b7c313319794::t_95d7165297e0a1 34
+  s_d0b7c313319794::t_6f749a05a64277 37
+Cargo.toml
+  s_d0b7c313319794::t_6b16673e89e6c0 15
+Cargo.lock
+  s_d0b7c313319794::t_6aa414fa494eae 237,258,1641-1642,4304,4445-4446,4448,4721,4723,5284,5286,5288-5289,5291,5293-5298,5303,8317-8319,8332-8334,8345,8726-8727,8740
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8d1da584ac30145c2f0ebb2c6241b949b4ff2f0a",
+  "prompts": {},
+  "sessions": {
+    "s_d0b7c313319794": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b781a378-b41f-4d4b-9723-ed9904c38d6a",
+        "model": "glm-5.3"
+      },
+      "human_author": "ji.wu <ji.wu@nio.com>"
+    }
+  }
+}
