@@ -1,0 +1,19 @@
+.github/workflows/build.yml
+  s_d0b7c313319794::t_bd8e10b3e7604e 27,35,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f59e3aa06e47e9dcd62595003dac2cb590f256fa",
+  "prompts": {},
+  "sessions": {
+    "s_d0b7c313319794": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b781a378-b41f-4d4b-9723-ed9904c38d6a",
+        "model": "glm-5.3"
+      },
+      "human_author": "ji.wu <ji.wu@nio.com>"
+    }
+  }
+}
